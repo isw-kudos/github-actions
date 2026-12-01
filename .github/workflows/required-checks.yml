@@ -14,9 +14,13 @@ on:
     branches:
       - main
 
+# One gate per PR: a newer event supersedes the running gate. The cancelled
+# run's check run is older than its replacement's, so the ruleset reads the
+# replacement; until that job starts, the newest check run is `cancelled`,
+# which blocks a merge rather than letting an earlier green result stand.
 concurrency:
-  group: required-checks-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-  cancel-in-progress: false
+  group: required-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions: {}
 
