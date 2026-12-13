@@ -153,7 +153,7 @@ jobs:
       - name: Generate App Token
         if: steps.submodules.outputs.exists == 'true'
         id: app_token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.HUDDO_DEVOPS_GITHUB_APP_ID }}
           private-key: ${{ secrets.HUDDO_DEVOPS_GITHUB_APP_PRIVATE_KEY }}
@@ -220,7 +220,7 @@ jobs:
       # the build over a cache.
       - name: Set up Blacksmith Docker builder
         if: ${{ inputs.cache != 'registry' && startsWith(inputs.runner, 'blacksmith') }}
-        uses: useblacksmith/setup-docker-builder@06dd9c83a5d541274d2e3ac67625560979275267 # v2.3.0
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
         with:
           cache-key: ${{ inputs.image }}
           platforms: ${{ inputs.architecture }}
