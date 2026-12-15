@@ -201,6 +201,14 @@
       "description": "Disable digest pinning for the two VIRTUAL deps the github-actions manager derives from setup-trivy / zizmor-action `version:` inputs. These are CLI version strings, not uses:/image: refs, so there is no digest-pinnable literal in the workflow - pinDigests just fails the renovate/pin-dependencies branch ('Error updating branch: update failure'). The real SHA-pinned action refs (aquasecurity/setup-trivy, zizmorcore/zizmor-action) are separate uses: lines, unaffected by this and still pinned. Must stay AFTER the preset rule that sets pinDigests:true for github-actions so this override wins.",
       "matchPackageNames": ["aquasecurity/trivy", "ghcr.io/zizmorcore/zizmor"],
       "pinDigests": false
+    },
+    {
+      "description": "One line, one manager: the `python-version` and `go-version` inputs in tofu-pre-commit.yml are tracked by the org `# renovate:` annotation manager (as python/cpython and golang/go), like every other tool version in this repo. The built-in github-actions manager reads the same two inputs as `python` and `go` from actions/python-versions and actions/go-versions. Those built-in deps never produced an update while the org preset pinned digests for them (no digest exists, so Renovate drops the update without a warning); once isw-kudos/renovate-config#39 stops that pinning, both managers would bump the same line from separate branches. Scoped to the one file that carries the annotations, so a setup-python or setup-go input added elsewhere without an annotation keeps the built-in manager.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with"],
+      "matchPackageNames": ["actions/python-versions", "actions/go-versions"],
+      "matchFileNames": [".github/workflows/tofu-pre-commit.yml"],
+      "enabled": false
     }
   ]
 }
