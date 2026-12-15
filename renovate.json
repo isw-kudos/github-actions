@@ -201,6 +201,19 @@
       "description": "Disable digest pinning for the two VIRTUAL deps the github-actions manager derives from setup-trivy / zizmor-action `version:` inputs. These are CLI version strings, not uses:/image: refs, so there is no digest-pinnable literal in the workflow - pinDigests just fails the renovate/pin-dependencies branch ('Error updating branch: update failure'). The real SHA-pinned action refs (aquasecurity/setup-trivy, zizmorcore/zizmor-action) are separate uses: lines, unaffected by this and still pinned. Must stay AFTER the preset rule that sets pinDigests:true for github-actions so this override wins.",
       "matchPackageNames": ["aquasecurity/trivy", "ghcr.io/zizmorcore/zizmor"],
       "pinDigests": false
+    },
+    {
+      "description": "One line, one manager: these tool-version inputs carry a `# renovate:` annotation, so the org annotation manager tracks them (python/cpython, golang/go and opentofu/opentofu in tofu-pre-commit.yml, helm/helm in helm-deploy.yml). The built-in github-actions manager reads the same four inputs. For helm and opentofu it already competes: the org preset pins digests for it, so it offers a pin that cannot be written into a version input ('pin dependency helm to <sha>') and raises 'Could not determine new digest for update'. For python and go no digest exists at all, so Renovate drops their updates without a warning. Once isw-kudos/renovate-config#39 stops that pinning, all four built-in deps would bump the same lines as the annotation manager, from separate branches. Trivy is not listed: both of its deps are in the 'Trivy' group and share one branch. The rule names the dependencies and the two files, so a version input added without an annotation keeps the built-in manager.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with"],
+      "matchPackageNames": [
+        "actions/python-versions",
+        "actions/go-versions",
+        "opentofu/opentofu",
+        "helm/helm"
+      ],
+      "matchFileNames": [".github/workflows/tofu-pre-commit.yml", ".github/workflows/helm-deploy.yml"],
+      "enabled": false
     }
   ]
 }
