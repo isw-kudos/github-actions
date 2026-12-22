@@ -1,0 +1,123 @@
+name: Release Dry Run
+
+# Runs every component's semantic-release in dry-run mode with the Node version
+# and npx command its release-<component>.yml pins, before a change to them
+# merges. The release workflows only run on push to main, filtered to each
+# component's own files, so without this a Node or semantic-release bump is
+# first exercised by the next real release, and a broken one fails there.
+#
+# .github/scripts/release-dry-run.sh does the work (and runs locally): it adds a
+# throwaway fix(<component>) commit so generateNotes always runs, and releases
+# to a local bare remote, so no token is used and nothing is pushed.
+# @semantic-release/github is not exercised.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-*.yml"
+      - ".github/workflows/semantic-release-dry-run.yml"
+      - ".github/scripts/release-dry-run.sh"
+      - "releases/**"
+  push:
+    branches:
+      # Renovate automerges minor/patch bumps on its branch without a PR, so
+      # the dry run must report there too; mirrors actionlint.yml.
+      - renovate/**
+    paths:
+      - ".github/workflows/release-*.yml"
+      - ".github/workflows/semantic-release-dry-run.yml"
+      - ".github/scripts/release-dry-run.sh"
+      - "releases/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: List release components
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # checkout the repo
+    outputs:
+      components: ${{ steps.list.outputs.components }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List components
+        id: list
+        run: |
+          components=$(find releases -mindepth 1 -maxdepth 1 -type d ! -name '.*' -exec basename {} \; | sort)
+          if [[ -z "$components" ]]; then
+            echo "::error::no release components found under releases/"
+            exit 1
+          fi
+          while IFS= read -r component; do
+            if [[ ! "$component" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+              echo "::error::invalid component directory name: releases/$component"
+              exit 1
+            fi
+          done <<<"$components"
+          echo "components=$(jq -Rnc '[inputs]' <<<"$components")" >> "$GITHUB_OUTPUT"
+
+  dry-run:
+    name: Dry run (${{ matrix.component }})
+    needs: discover
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout the repo with tags
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.discover.outputs.components) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # semantic-release needs the full history and the component tags
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read pinned Node version
+        id: pin
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          node_version=$(.github/scripts/release-dry-run.sh --print-node-version "$COMPONENT")
+          echo "node-version=$node_version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.pin.outputs.node-version }}
+
+      - name: Dry-run semantic-release
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: .github/scripts/release-dry-run.sh "$COMPONENT"
+
+  # One fixed check name for the Required Checks gate; the matrix job names
+  # change with the component list.
+  result:
+    name: Release dry run
+    needs: [discover, dry-run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check dry-run results
+        env:
+          DISCOVER_RESULT: ${{ needs.discover.result }}
+          DRY_RUN_RESULT: ${{ needs.dry-run.result }}
+        run: |
+          echo "discover: $DISCOVER_RESULT, dry-run: $DRY_RUN_RESULT"
+          [[ "$DISCOVER_RESULT" == "success" && "$DRY_RUN_RESULT" == "success" ]]

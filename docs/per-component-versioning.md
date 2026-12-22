@@ -192,6 +192,12 @@ Each component has a release workflow in `.github/workflows/release-<component>.
 
 If a release was still skipped by a race (a push landed between checkout and semantic-release), trigger the component's release workflow manually via `workflow_dispatch` — it analyses the tip of `main` and releases any unreleased scoped commits.
 
+The release workflows do not run on pull requests, so `semantic-release-dry-run.yml` (check `Release dry run`) tests changes to them before they merge. On every PR or Renovate branch that touches `release-*.yml` or `releases/**`, it runs each component's semantic-release in dry-run mode with the Node version and `npx` command that the component's release workflow pins. `.github/scripts/release-dry-run.sh` does the work. The script adds a throwaway `fix(<component>)` commit, so `generateNotes` always runs, and it uses a local bare remote, so nothing is pushed. `@semantic-release/github` is not exercised. To test a Node bump locally, run the script on the pinned Node version:
+
+```bash
+PATH="$HOME/.nvm/versions/node/<version>/bin:$PATH" .github/scripts/release-dry-run.sh docker-build
+```
+
 ### Commit-msg hook
 
 `.github/scripts/check-component-scope.sh` runs as a `commit-msg` pre-commit hook. It maps staged file paths to their required component scope and rejects the commit if the message scope doesn't match — preventing silent release misses. It must be kept in sync with the `paths:` filters in the release workflows.
@@ -208,6 +214,7 @@ pre-commit install --hook-type commit-msg
 | `pre-commit.yml` | Runs pre-commit checks on this repo's PRs |
 | `zizmor.yml` | Static security audit of workflows/actions |
 | `release-*.yml` | Per-component release automation |
+| `semantic-release-dry-run.yml` | Dry-runs every component's release on PRs that change the release workflows or configs |
 
 ### Renovate scoping in this repo
 
