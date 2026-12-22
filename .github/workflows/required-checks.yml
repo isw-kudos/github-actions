@@ -45,3 +45,4 @@ jobs:
             Audit workflows
             Lint workflows
             Smoke test turbo-repo-cache server
+            Release dry run

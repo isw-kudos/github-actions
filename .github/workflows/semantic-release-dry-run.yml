@@ -1,0 +1,86 @@
+name: Release Dry Run
+
+# Runs every component's semantic-release in dry-run mode with the Node version
+# and npx command its release-<component>.yml pins, before a change to them
+# merges. The release workflows only run on push to main, filtered to each
+# component's own files, so without this a Node or semantic-release bump is
+# first exercised by the next real release, and a broken one fails there.
+#
+# .github/scripts/release-dry-run.sh does the work (and runs locally): it adds a
+# throwaway fix(<component>) commit so generateNotes always runs, and releases
+# to a local bare remote, so no token is used and nothing is pushed.
+# @semantic-release/github is not exercised.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/release-*.yml"
+      - ".github/workflows/semantic-release-dry-run.yml"
+      - ".github/scripts/release-dry-run.sh"
+      - "releases/**"
+  push:
+    branches:
+      # Renovate automerges minor/patch bumps on its branch without a PR, so
+      # the dry run must report there too. No `paths:` here: a push filter
+      # diffs against the previous branch head, so after Renovate rebases its
+      # branch the bump is in both trees and a filtered run would not start.
+      - renovate/**
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One job, not a matrix behind an aggregate: the Required Checks gate only
+  # waits grace-seconds for a listed check to appear, and an aggregate job's
+  # check run would not exist until every matrix leg had finished.
+  dry-run:
+    name: Release dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # checkout the repo with tags
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # semantic-release needs the full history and the component tags
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read pinned Node version
+        id: pin
+        run: |
+          versions=""
+          for dir in releases/*/; do
+            version=$(.github/scripts/release-dry-run.sh --print-node-version "$(basename "$dir")") || exit 1
+            versions+="$version"$'\n'
+          done
+          distinct=$(sort -u <<<"${versions%$'\n'}")
+          if [[ -z "$distinct" || "$distinct" == *$'\n'* ]]; then
+            echo "::error::release workflows must pin one node-version for this dry run, found: ${distinct//$'\n'/, }"
+            exit 1
+          fi
+          echo "node-version=$distinct" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.pin.outputs.node-version }}
+
+      - name: Dry-run semantic-release
+        run: |
+          failed=()
+          for dir in releases/*/; do
+            component=$(basename "$dir")
+            echo "::group::$component"
+            .github/scripts/release-dry-run.sh "$component" || failed+=("$component")
+            echo "::endgroup::"
+          done
+          if (( ${#failed[@]} )); then
+            echo "::error::release dry run failed for: ${failed[*]}"
+            exit 1
+          fi
