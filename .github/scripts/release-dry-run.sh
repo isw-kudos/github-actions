@@ -63,8 +63,10 @@ trap 'rm -rf "$tmp"' EXIT
 git clone --quiet --no-hardlinks "$root" "$tmp/work"
 cd "$tmp/work"
 git checkout --quiet -B main
-git -c user.name="release dry run" -c user.email="dry-run@example.invalid" \
-  commit --quiet --allow-empty -m "fix($component): release dry run"
+# The clone holds committed content only; test uncommitted config edits too.
+cp -R "$root/releases/." releases/
+git -c user.name="release dry run" -c user.email="dry-run@example.invalid" -c commit.gpgsign=false \
+  commit --quiet --no-verify --allow-empty -m "fix($component): release dry run"
 git clone --quiet --bare "$tmp/work" "$tmp/remote.git"
 
 mkdir releases/.dry-run
@@ -85,7 +87,9 @@ cd releases/.dry-run
 # from the PR or renovate/** ref that triggered the run.
 env -u GITHUB_ACTIONS "${argv[@]}" --dry-run --repository-url "file://$tmp/remote.git" 2>&1 | tee "$log"
 
-for expected in 'The next release version is' 'Completed step "generateNotes"'; do
+# "next release version is" also matches a first release ("There is no
+# previous release, the next release version is 1.0.0").
+for expected in 'next release version is' 'Completed step "generateNotes"'; do
   if ! grep -qF "$expected" "$log"; then
     echo "::error::semantic-release dry run for $component did not log '$expected'" >&2
     exit 1

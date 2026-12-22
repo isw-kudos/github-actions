@@ -21,13 +21,10 @@ on:
   push:
     branches:
       # Renovate automerges minor/patch bumps on its branch without a PR, so
-      # the dry run must report there too; mirrors actionlint.yml.
+      # the dry run must report there too. No `paths:` here: a push filter
+      # diffs against the previous branch head, so after Renovate rebases its
+      # branch the bump is in both trees and a filtered run would not start.
       - renovate/**
-    paths:
-      - ".github/workflows/release-*.yml"
-      - ".github/workflows/semantic-release-dry-run.yml"
-      - ".github/scripts/release-dry-run.sh"
-      - "releases/**"
   workflow_dispatch:
 
 permissions: {}
@@ -37,47 +34,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  discover:
-    name: List release components
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read # checkout the repo
-    outputs:
-      components: ${{ steps.list.outputs.components }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: List components
-        id: list
-        run: |
-          components=$(find releases -mindepth 1 -maxdepth 1 -type d ! -name '.*' -exec basename {} \; | sort)
-          if [[ -z "$components" ]]; then
-            echo "::error::no release components found under releases/"
-            exit 1
-          fi
-          while IFS= read -r component; do
-            if [[ ! "$component" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
-              echo "::error::invalid component directory name: releases/$component"
-              exit 1
-            fi
-          done <<<"$components"
-          echo "components=$(jq -Rnc '[inputs]' <<<"$components")" >> "$GITHUB_OUTPUT"
-
+  # One job, not a matrix behind an aggregate: the Required Checks gate only
+  # waits grace-seconds for a listed check to appear, and an aggregate job's
+  # check run would not exist until every matrix leg had finished.
   dry-run:
-    name: Dry run (${{ matrix.component }})
-    needs: discover
+    name: Release dry run
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read # checkout the repo with tags
-    strategy:
-      fail-fast: false
-      matrix:
-        component: ${{ fromJSON(needs.discover.outputs.components) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,11 +53,18 @@ jobs:
 
       - name: Read pinned Node version
         id: pin
-        env:
-          COMPONENT: ${{ matrix.component }}
         run: |
-          node_version=$(.github/scripts/release-dry-run.sh --print-node-version "$COMPONENT")
-          echo "node-version=$node_version" >> "$GITHUB_OUTPUT"
+          versions=""
+          for dir in releases/*/; do
+            version=$(.github/scripts/release-dry-run.sh --print-node-version "$(basename "$dir")") || exit 1
+            versions+="$version"$'\n'
+          done
+          distinct=$(sort -u <<<"${versions%$'\n'}")
+          if [[ -z "$distinct" || "$distinct" == *$'\n'* ]]; then
+            echo "::error::release workflows must pin one node-version for this dry run, found: ${distinct//$'\n'/, }"
+            exit 1
+          fi
+          echo "node-version=$distinct" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -100,24 +72,15 @@ jobs:
           node-version: ${{ steps.pin.outputs.node-version }}
 
       - name: Dry-run semantic-release
-        env:
-          COMPONENT: ${{ matrix.component }}
-        run: .github/scripts/release-dry-run.sh "$COMPONENT"
-
-  # One fixed check name for the Required Checks gate; the matrix job names
-  # change with the component list.
-  result:
-    name: Release dry run
-    needs: [discover, dry-run]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Check dry-run results
-        env:
-          DISCOVER_RESULT: ${{ needs.discover.result }}
-          DRY_RUN_RESULT: ${{ needs.dry-run.result }}
         run: |
-          echo "discover: $DISCOVER_RESULT, dry-run: $DRY_RUN_RESULT"
-          [[ "$DISCOVER_RESULT" == "success" && "$DRY_RUN_RESULT" == "success" ]]
+          failed=()
+          for dir in releases/*/; do
+            component=$(basename "$dir")
+            echo "::group::$component"
+            .github/scripts/release-dry-run.sh "$component" || failed+=("$component")
+            echo "::endgroup::"
+          done
+          if (( ${#failed[@]} )); then
+            echo "::error::release dry run failed for: ${failed[*]}"
+            exit 1
+          fi
