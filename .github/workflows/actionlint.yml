@@ -54,7 +54,7 @@ jobs:
           # together with the pre-commit `rev:` / pin and the Claude hook pin
           # (the "actionlint" group in renovate.json).
           ACTIONLINT_VERSION: 1.7.12.25
-          SHELLCHECK_VERSION: 0.11.0.1
+          SHELLCHECK_VERSION: 0.12.0.1
         run: |
           pipx install "actionlint-py==$ACTIONLINT_VERSION"
           pipx inject --include-apps actionlint-py "shellcheck-py==$SHELLCHECK_VERSION"
